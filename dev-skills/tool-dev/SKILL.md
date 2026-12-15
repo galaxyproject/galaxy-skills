@@ -200,12 +200,20 @@ Tripwire: every text parameter, input path, and output path goes in **single** q
 
 **`detect_errors`:** use `exit_code` ([PR #96][std-pr96]). It fails the job on a non-zero exit code. That is also Galaxy's default from profile 16.04, but set the attribute explicitly. On a cluster, the job runner detects jobs killed for exceeding their memory limit, whatever this attribute says.
 
-`aggressive` is a workaround for a tool that exits 0 after failing, which is an upstream bug: report it. On top of the exit code, `aggressive` fails the job when `error:` or `exception:` appears in stdout or stderr (case-insensitive), and classifies a few out-of-memory messages. Use it only for such a tool, and say why in a comment above `<command>`. Never use it for a tool that prints those strings during successful runs, or whose job is reporting errors (validators, linters, QC reporters). Check that a failing run of the tool exits non-zero before deciding.
+Some tools exit 0 even though the job should fail. Either they do not propagate an error (a bug: report it upstream), or they finish with a warning when the output is unusable in Galaxy, for example when every input record was skipped. Keep `exit_code` and add a `<stdio>` regex with `level="fatal"` that matches the specific message, with a comment above `<command>` saying why. `<stdio>` goes before `<version_command>` and `<command>` ([Coding Style][std-style]):
 
 ```xml
-<!-- aggressive: mytool exits 0 when the input cannot be parsed (reported upstream) -->
-<command detect_errors="aggressive"><![CDATA[
+<stdio>
+    <regex match="all records were skipped" source="stderr" level="fatal" description="No usable input records"/>
+</stdio>
+<version_command>mytool --version</version_command>
+<!-- stdio regex: mytool exits 0 when it skips every input record, which leaves an empty output -->
+<command detect_errors="exit_code"><![CDATA[
+    ...
+]]></command>
 ```
+
+Use `aggressive` only when the failure messages cannot be matched reliably, again with a comment. On top of the exit code, it fails the job when `error:` or `exception:` appears in stdout or stderr (case-insensitive), and detects a few common out-of-memory messages. Do not use it for a tool that prints those strings during normal operation, or whose job is reporting errors found in its input (validators, linters, QC reporters).
 
 A tool that reports running out of memory without being killed, such as a Java tool that exhausts its heap below the job's memory limit, keeps `exit_code` and adds a `fatal_oom` regex. Galaxy then reports the job as out of memory, and a server configured to do so resubmits it with more memory:
 
@@ -1195,7 +1203,7 @@ Reviewer habits and wrapper conventions not already covered by 10a-10c. Rows tha
 |-------|-------------------|-----|
 | Cheetah snippet in `<xml>` macro | "This should be a `<token>`, not `<xml>`" | Move to `<token name="@CMD_...@">` with CDATA |
 | `display="checkboxes"` on multi-select | "Remove display attribute" | Delete it; let Galaxy pick the widget |
-| Missing `detect_errors` | "Add error detection" | Add `detect_errors="exit_code"`; `aggressive` only for a tool that exits 0 on failure, with a comment (Section 2) |
+| Missing `detect_errors` | "Add error detection" | Add `detect_errors="exit_code"`; for a tool that exits 0 on failure, add a `fatal` `<stdio>` regex, or `aggressive` if the messages cannot be matched, with a comment (Section 2) |
 | Version not from tokens | "Use @TOOL_VERSION@ token" | Replace hardcoded version strings |
 | Profile hardcoded per tool in a suite | "Please use a macro token for the profile" | `@PROFILE@` token in `macros.xml` |
 | `version_command` that echoes a constant | "Use the tool's version command" | `<tool> --version` |
@@ -1340,7 +1348,7 @@ If any layer is restricted, follow the licensing page rather than improvising; i
 docker run quay.io/biocontainers/<package>:<version> <command> --help
 ```
 
-Identify: required inputs, outputs, key parameters, threading flags, version string. Check that a failing run exits non-zero too; it decides `detect_errors` (Section 2).
+Identify: required inputs, outputs, key parameters, threading flags, version string. Run a failing case too: if it exits 0, the wrapper needs a `<stdio>` regex (Section 2).
 
 ### Step 2: Set Up Structure
 
